@@ -1,0 +1,51 @@
+// Hockey's sport pack: the facts about hockey that the shared planner core
+// (shared/planner/) asks for. Plain data only, no imports, so it can load first.
+// The rink drawing is in markup.js and the hockey-only controls are in ui.js.
+
+/* ================= sport pack: hockey ================= */
+export const APP_VERSION='2026.12.19.9';
+// id names the saved data (IndexedDB 'hockeyPlanner', localStorage 'hockeyPlanner.*', files,
+// sync gist), so it must never change or coaches lose their plans.
+export const SPORT={id:'hockey',name:'Hockey',emoji:'🏒',styleKey:'rinkStyle',styleDefault:'classic',centerSpot:{x:100,y:42.5,r:15}};
+// Words the shared screens use for this sport.
+export const TERM={surface:'rink',Surface:'Rink',area:'ice',ball:'puck',Ball:'Puck',center:'center ice',Center:'Center ice',centerTip:'double-tap center ice on the rink',moveLines:'Skating lines'};
+export const KIND={skate:{label:'Skate',speed:14},back:{label:'Backward',speed:9},carry:{label:'With puck',speed:12},pass:{label:'Pass',speed:45},bank:{label:'Board pass',speed:40},shot:{label:'Shot',speed:75},
+  // One-timer and rebound are two-part lines that bend at a middle point (bend: the toolbar icon bends too).
+  onetimer:{label:'One-timer',speed:55,bend:true},rebound:{label:'Rebound',speed:50,bend:true},
+  // A lane is a shaded wedge (shooting or passing lane), not a movement: still means nothing moves along it
+  // and it keeps only its two ends; wide gives it a width handle and the Fade/Solid and strength options.
+  lane:{label:'Lane',speed:30,still:true,wide:true}};
+export const COLORS=['#111827','#dc2626','#2563eb','#16a34a','#ea580c','#9333ea'];
+export const ROLES=['F','C','LW','RW','W','D','LD','RD','G'];
+export const VIEWS={full:{x:-2.5,y:-2.5,w:205,h:90},half:{x:97,y:-2.5,w:105.5,h:90},zone:{x:121.5,y:-2.5,w:81,h:90},halfL:{x:-2.5,y:-2.5,w:105.5,h:90},zoneL:{x:-2.5,y:-2.5,w:81,h:90}};
+export const OBJ_NAMES={player:'Player',coach:'Coach',ref:'Referee',linesman:'Linesman',puck:'Puck',pucks:'Pucks',cone:'Cone',net:'Net',resurfacer:'Resurfacer',text:'Text',number:'Number',tire:'Tire',stick:'Stick',bumper:'Bumper',gear:'Training gear'};
+export const GEAR=[['tire','Tire'],['stick','Stick'],['bumper','Bumper']];
+export const ORDER={ref:3,linesman:3,tire:.5,stick:.6,bumper:.5,number:4.5,text:5,net:0,resurfacer:1,cone:1,pucks:2,player:3,coach:3,puck:4};
+export const RES_STYLES=[['classic','Classic'],['stripe','Team stripe'],['trail','Wet-ice trail']];
+export const isMover=o=>o.type==='player'||o.type==='coach'||o.type==='ref'||o.type==='linesman'||o.type==='resurfacer';
+// Things a line snaps to when it starts or ends on them.
+export const SNAP_TYPES=['player','coach','ref','linesman','puck','resurfacer'];
+// The place-an-object tools, between Select and the line tools.
+export const PLACE_TOOLS=[{id:'player',label:'Player'},{id:'coach',label:'Coach'},{id:'ref',label:'Referee'},{id:'linesman',label:'Linesman'},{id:'puck',label:'Puck'},{id:'cone',label:'Cone'},{id:'gear',label:'Training'},{id:'net',label:'Net'},{id:'text',label:'Text'},{id:'number',label:'Number'}];
+// The toolbar's groups (shared/planner/render.js): each is one button with a flyout menu that
+// remembers the last tool used. Ids are PLACE_TOOLS ids and KIND keys.
+export const TOOL_GROUPS=[{id:'people',label:'People',tools:['player','coach','ref','linesman']},
+  {id:'gear',label:'Gear',tools:['puck','net','cone','gear']},
+  {id:'skating',label:'Skating',tools:['skate','back','carry']},
+  {id:'passing',label:'Pass & shoot',tools:['pass','bank','shot','onetimer','rebound','lane']},
+  {id:'labels',label:'Labels',tools:['text','number']}];
+export const DEF_SETTINGS={teams:{A:{name:'Team A',color:'#1d4ed8'},B:{name:'Team B',color:'#dc2626'}},size:1,orient:'auto',showSteps:true,pwHash:null,rinkStyle:'classic',printStyle:'same',center:{type:'none',text:'',initials:'',image:null},roster:{A:[],B:[]},labelMode:'role',animLines:'all'};
+// 🧊 3D view (shared/planner/view3d.js): the rink's shape and gear in feet. Boards 3.5 ft high with
+// glass above, rounded corners (radius 28), and the two nets on the goal lines (rot 0 = opening faces right).
+export const SCENE3D={w:200,h:85,corner:28,boards:3.5,glass:5,kick:'#f2c94c',goal:{w:6,h:4,d:3.4,color:'#c8102e'},nets:[{x:11,y:42.5,rot:0},{x:189,y:42.5,rot:180}]};
+// ✨ Describe a drill (shared/planner/ai.js): the rink facts the AI needs to place players
+// and lines. w × h is the drawing area in the same units the drill uses (feet here).
+// skip: object types the AI never adds (the resurfacer left the toolbar; saved drills still show theirs).
+export const AI_PACK={w:200,h:85,unit:'feet',skip:['resurfacer'],guide:`The rink is an NHL rink seen from above: x runs 0 to 200 feet from the left boards to the right boards, y runs 0 to 85 feet from the top boards to the bottom boards. Corners are rounded (radius 28), so keep players at least 6 feet from the corner curve and 3 feet from the boards.
+Landmarks: center ice and the center faceoff dot (100,42.5); red center line x=100; blue lines x=75 (left) and x=125 (right); goal lines x=11 and x=189.
+Nets are drawn automatically on the goal lines at (11,42.5) (left net, opening faces right) and (189,42.5) (right net, opening faces left). Do NOT add "net" objects unless the coach asks for extra or mini nets. To shoot at the right net, end the shot at about (188.5,42.5); at the left net, (11.5,42.5).
+A goalie stands in the crease just in front of the net: (185.5,42.5) for the right net, (14.5,42.5) for the left net.
+End-zone faceoff dots: (31,20.5), (31,64.5), (169,20.5), (169,64.5). Corners for lining players up: top-left (12,12), bottom-left (12,73), top-right (188,12), bottom-right (188,73). Benches are along the top boards near center.
+"Down the rink" or "down the ice" means skating the length of the rink toward the far net.`,
+  // Photo of a whiteboard sketch: how coaches usually draw this sport.
+  sketch:`X, O or letters (F, D, LW, RW) mark skaters and G the goalie; a small triangle is usually a cone, and C or CO is a coach; R or REF is the referee. A shaded wedge from a player to the net or to a teammate is a shooting or passing lane. A solid line is skating, a wavy (squiggly) line is skating with the puck, a dashed line is a pass, a zigzag line is skating backward, and a line ending in two short bars or a double arrow into the net is a shot. Faceoff circles, the blue lines and the red line show which part of the rink is drawn.`};

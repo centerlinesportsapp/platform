@@ -1,0 +1,144 @@
+# Shared code
+
+Code that more than one Center Line Sports app uses.
+
+## planner/: the practice planner core
+
+Every practice planner (hockey and soccer today; basketball, lacrosse, football,
+baseball and volleyball next) is this one core plus a small **sport pack**.
+Fix or add something here once and every sport gets it.
+
+| Core (`shared/planner/`) | Sport pack (`<sport>/src/`) |
+|---|---|
+| Drill editor, tools, undo, copy/paste, transform | `sport.js`: id, words (rink/field, puck/ball), line names and speeds, roles, colors, views, object names, gear, default settings |
+| Animation, video, snapshots, print and PDF | `markup.js`: drawing the rink or field, players, gear, nets or goals, line styles |
+| Plan list, drills, library, templates, version history | `ui.js`: sport-only controls (nets, resurfacer, goals), style and center pickers, logo, first help lines |
+| Storage (IndexedDB), several windows, export/import, drill links | `samples.js`: sample plan, built-in templates, library tags |
+| Run practice, roster, attendance, settings, lock, sync | `app.html` (page, styles, colors), `main.js` (module order, startup), `dev.js` |
+
+**How the two meet.** Core modules import the pack as `sport/<file>.js`. In the
+unbuilt source, `<sport>/src/app.html` has an import map (`"sport/": "./"`) that
+points those imports at its own folder. The pack imports the core by relative path
+(`../../shared/planner/...`). `buildPlanner()` in `planner/build.mjs` joins the core
+and the pack, in the order the pack's `main.js` imports them, into one
+`<sport>.html` with no imports, so the shipped app still works offline and from
+`file://`. Each `<sport>/build.mjs` is a three-line call to it.
+
+**The pack contract.** A pack must export the names the core imports from
+`sport/...`; for example `SPORT`, `TERM`, `KIND`, `VIEWS`, `PLACE_TOOLS`, `TOOL_GROUPS`,
+`SNAP_TYPES`, `AI_PACK` (sport.js), `rinkMarkup`, `objMarkup`, `lineMarkup`, `TH`,
+`SURFACE_STYLES` (markup.js), `toolCtxH`, `objCtxTopH`, `objCtxEndH`, `placeObj`,
+`PACK_ACT`, `migrateSettings`, `HELP_TOP`, `logoSVG` (ui.js) and `samplePlan`,
+`BUILTIN_TPL`, `TAG_PRESETS` (samples.js). Copy `hockey/src/` or `soccer/src/`
+as the starting point for a new sport. `TOOL_GROUPS` lists the toolbar's groups
+(`{id,label,tools:[PLACE_TOOLS ids and KIND keys]}`); each becomes one button with a
+flyout menu that remembers the last tool used (localStorage `<id>Planner.toolLast`). A tool
+no group lists gets its own button, and a group of one is a plain button. `SPORT.id` names the saved data
+(`<id>Planner` in IndexedDB and localStorage), so it never changes once a sport ships.
+Each `KIND` entry is `{label, speed}`; add `still:true` for a marking that moves
+nothing when animated and keeps only its two ends (hockey's Lane), `wide:true` for
+a width handle and Fade/Solid shading (also the Lane), and `bend:true` for a two-part line whose
+toolbar and legend icon should bend (One-timer, Rebound).
+
+**Help chat (`planner/ask.js`).** ⋯ → 💬 Ask a question (and **?** in the top
+bar on screens 600px and wider, or the **?** key) opens the shared help chat,
+`help-chat.js` (below), in a modal, with planner words added to its synonyms.
+
+**✨ Describe a drill (`planner/ai.js`).** The optional AI drill builder: the coach's own
+Claude, OpenAI or Gemini key (Settings → ✨ AI, kept only in localStorage), a prompt built from
+the pack, a direct `fetch()` to the AI company, and `aiBuildDrill()`, which turns the model's
+JSON into a checked, normal drill. Each pack exports `AI_PACK` from `sport.js`:
+`{w, h, unit, guide}`, the surface size in drill units and a plain-English description of the
+landmarks (lines, nets/goals, faceoff dots, corners) with their coordinates, plus an optional
+`sketch` line (how coaches draw that sport, for 📷 Photo). A new sport needs only that. The same
+module also does ✨ Change this drill (with Easier, Harder, Age group), ✨ Plan a practice and 📷 Photo. The design and trade-offs are in section 8 of the site `README.md`.
+
+**🧊 3D view (`planner/view3d.js`).** Plays the drill on a 3D surface with three.js, which is
+loaded on demand from `vendor/three/three.min.js` (see the README there). It reads the animation
+frame the core already computes (`G.frame`) and uses the flat drawing as the ice or grass texture.
+A pack opts in with three things: `import '../../shared/planner/view3d.js'` after `actions.js` in
+`main.js`, a `data-v="3d"` button in `#camSeg` in `app.html`, and `SCENE3D` in `sport.js` (surface
+size, corner radius, boards and glass height, goal size and where the goals stand), plus the
+three.js file in its `sw.js` list. Hockey has it today. Inside the 3D view: camera presets, 👁 a player's
+eyes (tap a figure), ✨ highlight styles from `G.settings.hlStyle`, and 🎬 Video (it wraps `ACT.video`
+and records the 3D canvas while 3D is open).
+
+**Player highlights (`planner/highlight.js`).** The look of the player with the puck or ball while a
+drill plays: Settings `hlStyle` = `off`, `glow`, `ring`, `pressure` or `focus` (read it through
+`hlStyle()`, which maps the older `hlPuck` true/false). Glow is drawn by the pack's `objMarkup`
+(`hl:true`); the others come from `hlLayers(frame, A, rot)` as SVG under and over the players, plus
+the ids to fade. `hlReceivers` and `hlPressers` find the pass target and the nearest opponent
+(role `G` is left out). Every pack must import it before `render.js` in `main.js`.
+
+**After a change** to anything in `planner/`, rebuild every planner and commit the results:
+
+```
+node hockey/build.mjs && node soccer/build.mjs
+```
+
+CI (`hockey-tests.yml`, `soccer-tests.yml`) runs on any change under `shared/`.
+Both builds fail if two modules declare the same top-level name.
+
+## vendor/three/: three.js for the 3D view
+
+A minified subset of three.js r187 (MIT), loaded only when a coach taps 3D. How it was built and
+how to add a class: `vendor/three/README.md`.
+
+## gist-sync.js: sync between devices
+
+Keeps an app's records the same on a user's iPhone, iPad and Mac through one
+secret GitHub Gist in their own account, encrypted on the device. No server,
+no account with us. Used by Hockey, Soccer and Golf.
+
+**Editing:** the planners import this file directly (through
+`planner/sync.js`) and their builds inline it. Golf keeps a byte-for-byte copy,
+`golf/gistsync.js`, which `node golf/build.mjs` writes (its `--check` fails if
+the copy drifts). After a change, run
+`node hockey/build.mjs && node soccer/build.mjs && node golf/build.mjs`.
+Every top-level name starts with `gs`/`GS` so it can't clash with app code in one script.
+
+**Using it in an app:** describe the collections and how to apply a merge;
+see `planner/sync.js` for a full example.
+
+```js
+const sync = createGistSync({
+  key: 'myApp.sync.v1', file: 'my-app-sync.json', desc: 'My App sync (encrypted)', app: 'MyApp',
+  collections: [{ kind: 'r', name: 'rounds', time: r => r.updated, norm: normRound }],
+  local: () => ({ rounds: db.rounds }),
+  apply: (data) => { db.rounds = data.rounds; save(); render(); },
+  status: msg => showNotice(msg), toast, render: () => renderSyncBox(),
+});
+sync.boot();            // on start: setup links, polling, sync on show/hide
+sync.schedule();        // after each local save
+```
+
+Each record needs a stable `id` and a time field. `norm` must be idempotent
+(it fills defaults), because the merge compares hashes of normalised records.
+How it works is described under "Sync" in `hockey/README.md`.
+
+## help-chat.js: 💬 Ask a question
+
+The help chat every app uses (Hockey, Soccer, Golf). It answers questions from the
+app's own guide, `how-to.html`, on the device: no server, no AI service, no key, and
+nothing leaves the device. It works offline because each app's service worker keeps
+`how-to.html`, and since it reads the guide at runtime a guide-only change never
+changes the app file (so the planners' Update ready popup isn't triggered by it).
+
+**How it ranks:** it parses `how-to.html` with `DOMParser` into pieces (paragraphs,
+list items, table rows; a lead-in ending in “:” keeps its list), each tagged with its
+section and anchor. The contents list and the guide's own “Ask a question” section are
+skipped. Words are stemmed and filler words dropped; a synonym list (shared plus each
+app's own) adds other words at 0.45 weight. Scoring is BM25 (k1 1.2, b 0.75), plus a
+bonus when a word is in the section heading or a table row's first cell, a bonus for
+question words in the same order, and a weight for how many question words a piece
+holds. Up to two more answers show when they score within 55% of the best.
+
+**Using it in an app:** `const chat = createHelpChat({ guide, app, starters, synonyms })`,
+then `chat.mount(el)` inside a flex-column element, and `chat.top(q)` for tests or the
+console (`askTop('…')` in the built planners, `golf.askTop('…')` in Golf).
+
+**Editing:** the planners import it through `planner/ask.js` and their builds inline
+it. Golf keeps a byte-for-byte copy, `golf/helpchat.js`, which `node golf/build.mjs`
+writes and loads with a dynamic `import()` the first time the chat opens. After a
+change, run `node hockey/build.mjs && node soccer/build.mjs && node golf/build.mjs`.
+Every top-level name starts with `hc`/`HC`.

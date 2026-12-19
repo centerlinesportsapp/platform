@@ -1,1 +1,416 @@
-# platform
+# Center Line Sports
+
+**Live site:** https://centerlinesports.app
+**Repository:** `centerlinesports/platform` (GitHub Pages, `main` branch, repo root)
+
+Center Line Sports is a free, static website that links to a set of web apps for sports:
+
+| App | Path | What it does |
+|---|---|---|
+| Hockey Practice Planner | [`/hockey/`](https://centerlinesports.app/hockey/) | Draw, save, and animate drills on an NHL rink |
+| Soccer Practice Planner | [`/soccer/`](https://centerlinesports.app/soccer/) | Draw, save, and animate drills on a soccer field |
+| Golf Stats | [`/golf/`](https://centerlinesports.app/golf/) | Track every hole (score, fairways, greens in regulation, putts), scorecards, trends and a handicap estimate, with a shared course list to pick from ([`golf/README.md`](golf/README.md)) |
+| Zamboni Race | [`/zamboni-race/`](https://centerlinesports.app/zamboni-race/) | Party race game: an iPad or TV is the rink, phones steer the Zambonis with buttons or by tilting (linked from the homepage under **Games**) |
+
+The site also has a **[blog](https://centerlinesports.app/blog/)** (`/blog/`) for news, app updates, and tips.
+
+The Mahjong Hand Finder was removed from the site in December 2026 (the `mahjong/` folder, its blog post, screenshot, and test workflow were deleted; `/mahjong/` now shows the 404 page). It's still in the git history if it's ever needed again.
+
+Brand files (business card) live in [`brand/`](brand/README.md). They're mostly print files; the About page shows the card's front image (`brand/business-card/business-card-front.png`).
+
+Coming soon (listed on the homepage, not built yet): Football, Baseball, Basketball, Lacrosse, Volleyball.
+
+There are no servers, databases, or accounts. Everything is static files served by GitHub Pages, and each app keeps its data in the visitor's own browser. Two apps use a free outside service: Zamboni Race phones find the big screen through PeerJS's public matchmaking (the race itself then runs device to device; see [`zamboni-race/README.md`](zamboni-race/README.md#how-phones-find-the-ipad)), and Golf Stats can look up a course in OpenGolfAPI when the player taps the search button (see [`golf/README.md`](golf/README.md#online-search-opengolfapi)).
+
+---
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+    V["Visitor<br/>iPhone · iPad · Mac"]
+
+    subgraph GD["GoDaddy (domain registrar and DNS)"]
+        DNS["DNS zone<br/>centerlinesports.app"]
+    end
+
+    subgraph GH["GitHub"]
+        REPO["Repo centerlinesports/platform<br/>branch main"]
+        PAGES["GitHub Pages<br/>static hosting"]
+        LE["Let's Encrypt certificate<br/>(issued by GitHub)"]
+        ACT["GitHub Actions<br/>tests and publish retry"]
+    end
+
+    subgraph IM["ImprovMX (free plan)"]
+        FWD["Email forwarding<br/>hello@centerlinesports.app"]
+    end
+
+    INBOX["Owner's Gmail inbox"]
+
+    V -- "1. Look up name" --> DNS
+    DNS -- "A records → GitHub" --> PAGES
+    DNS -- "MX records → ImprovMX" --> FWD
+    V -- "2. HTTPS request" --> PAGES
+    LE -. "certificate" .-> PAGES
+    REPO -- "push to main publishes" --> PAGES
+    REPO --> ACT
+    V -- "Email us / Notify me<br/>(visitor's mail app)" --> FWD
+    FWD -- "forwards" --> INBOX
+```
+
+| Layer | Provider | Role |
+|---|---|---|
+| Domain | GoDaddy | Owns `centerlinesports.app` and hosts its DNS zone |
+| Website hosting | GitHub Pages | Serves the files in this repo |
+| HTTPS | GitHub Pages (Let's Encrypt) | Free certificate, renewed automatically |
+| Email | ImprovMX (free plan) | Forwards `hello@centerlinesports.app` to the owner's Gmail |
+| Contact form | Web3Forms (free plan) | Emails contact-form messages to the owner's Gmail (section 4) |
+| Game matchmaking | PeerJS public cloud (free) | Lets Zamboni Race phones find the big screen by room code; the race runs device to device over WebRTC |
+| AI drill builder (optional) | The coach's own Claude, OpenAI or Gemini account | ✨ Describe a drill in the planners calls the AI company straight from the coach's browser with the coach's own key; no Center Line Sports server or cost (section 8) |
+| Automation | GitHub Actions | App tests (hockey, soccer, golf, Zamboni Race); retries a stalled Pages publish |
+
+---
+
+## 2. Domain and DNS (GoDaddy)
+
+The domain is registered at GoDaddy, and its DNS records are managed there (GoDaddy → My Products → the domain → **DNS**).
+
+### Required records
+
+| Type | Name | Value | Priority | Purpose |
+|---|---|---|---|---|
+| A | `@` | `185.199.108.153` | | Website (GitHub Pages) |
+| A | `@` | `185.199.109.153` | | Website (GitHub Pages) |
+| A | `@` | `185.199.110.153` | | Website (GitHub Pages) |
+| A | `@` | `185.199.111.153` | | Website (GitHub Pages) |
+| CNAME | `www` | `centerlinesports.github.io` | | `www.centerlinesports.app` → site |
+| MX | `@` | `mx1.improvmx.com` | 10 | Email (ImprovMX) |
+| MX | `@` | `mx2.improvmx.com` | 20 | Email (ImprovMX, backup) |
+| TXT | `@` | `v=spf1 include:spf.improvmx.com ~all` | | SPF for forwarded mail |
+
+### Rules
+
+- **No other A records for `@`.** GoDaddy sometimes adds a "Parked" A record or turns on **Forwarding**. Either one sends some visitors to a GoDaddy server that has no certificate for this domain, which shows "This Connection Is Not Private" (see [Troubleshooting](#10-troubleshooting)).
+- **No other MX records.** Old GoDaddy mail records (for example `*.secureserver.net`) must be removed, or some mail goes there.
+- **Only one SPF (`v=spf1`) TXT record.** If another service needs SPF, merge its `include:` into this one line.
+- **CAA records**, if any, must allow `letsencrypt.org`, or GitHub can't issue the certificate.
+- Website records (A, CNAME) and email records (MX, TXT) are independent. Changing one doesn't affect the other.
+
+---
+
+## 3. Web hosting (GitHub Pages)
+
+| Setting | Value |
+|---|---|
+| Source | Deploy from branch `main`, folder `/` (root) |
+| Custom domain | `centerlinesports.app` (stored in the [`CNAME`](CNAME) file) |
+| Enforce HTTPS | On |
+
+- **Publishing:** every push to `main` triggers GitHub's "pages build and deployment" workflow. Changes are usually live in 1–2 minutes.
+- **Backup site:** every push to `main` also updates the copy at https://centerlinesportsapp.github.io/platform/ (repo `centerlinesportsapp/platform`), through [`.github/workflows/copy-to-second-repo.yml`](.github/workflows/copy-to-second-repo.yml). Never edit the copy directly; the next update replaces it.
+- **`CNAME` file:** holds the custom domain. Don't delete it. Clearing and re-saving the custom domain in Settings → Pages removes and re-creates it.
+- **Old address:** the site used to live in the `kurt-crockett/ai` repo at `https://kurt-crockett.github.io/ai/...`.
+- **[`.github/workflows/pages-retry.yml`](.github/workflows/pages-retry.yml):** GitHub's own publish step sometimes stalls and fails. This workflow re-runs a failed publish automatically, up to 2 more times.
+
+### HTTPS and the `.app` domain
+
+Every `.app` domain is on the browsers' HSTS preload list, so Safari, Chrome, and others **only** connect over HTTPS. The site doesn't work at all without a valid certificate.
+
+GitHub issues the certificate (Let's Encrypt) after its DNS check passes, then renews it automatically. If the check fails (usually because of a stray DNS record), no certificate is issued, and **Enforce HTTPS** shows "certificate has not yet been issued". To fix it, see [Troubleshooting](#10-troubleshooting).
+
+---
+
+## 4. Email (ImprovMX)
+
+```mermaid
+sequenceDiagram
+    participant S as Sender (visitor)
+    participant DNS as GoDaddy DNS
+    participant IM as ImprovMX
+    participant G as Owner's Gmail
+    S->>DNS: Where does mail for centerlinesports.app go?
+    DNS-->>S: MX → mx1 / mx2.improvmx.com
+    S->>IM: Message to hello@centerlinesports.app
+    IM->>G: Forward to the owner's Gmail
+    Note over G: Replies come from the Gmail address<br/>(sending as hello@ needs a paid plan)
+```
+
+| Item | Detail |
+|---|---|
+| Address | `hello@centerlinesports.app` |
+| Plan | ImprovMX Free: 1 domain, up to 25 aliases, 500 forwarded emails per day, 7-day logs |
+| Destination | The owner's Gmail inbox (set in the ImprovMX dashboard) |
+| Sending as `hello@` | Not on the free plan. Replies go out from the Gmail address. Sending as `hello@` needs a paid ImprovMX plan (SMTP) and Gmail's "Send mail as". |
+| Dashboard check | ImprovMX → domain → **Check again** shows a green check when MX and SPF are correct |
+
+**Testing tip:** send the test from a *different* account than the Gmail it forwards to. Gmail often files a message you sent to yourself only under Sent, so the forwarding looks broken when it isn't. Check Spam the first time.
+
+### Contact form (Web3Forms)
+
+The contact form lives on its own page, [`/contact/`](https://centerlinesports.app/contact/) (Name, Email, Topic, Message), instead of a visible email address. **`hello@centerlinesports.app` doesn't appear anywhere in the site's code.**
+
+```mermaid
+flowchart LR
+    F["Contact form<br/>centerlinesports.app/contact/"] -- "POST (fetch)" --> W["Web3Forms<br/>api.web3forms.com/submit"]
+    W -- "email" --> G["Owner's Gmail<br/>(filtered into labels)"]
+```
+
+| Item | Detail |
+|---|---|
+| Service | [Web3Forms](https://web3forms.com), free plan: 250 submissions per month |
+| Endpoint | `https://api.web3forms.com/submit` |
+| Delivery | The Web3Forms account (and its access key) is registered to the owner's Gmail address, so every form message is emailed straight to that inbox. It doesn't go through ImprovMX or `hello@`. To change where messages land, create a new key on web3forms.com for the new address and replace `access_key` in `contact/index.html`. |
+| Access key | `a616cab1-9cc7-42c4-a488-7f4672434845`, in a hidden `access_key` field. The key is public by design: it only routes messages to the inbox it was created for and doesn't reveal the address. |
+| Sending | The page's script posts with `fetch`, so visitors stay on the page and see "Thanks! Your message was sent." It gives up after 20 seconds with "Couldn't send just now." If the script can't run, the form posts normally and `redirect` returns to `/contact/?sent=1`. |
+| Spam | Hidden honeypot checkbox `botcheck` |
+| Email | `subject` (set from the topic), `from_name` "Center Line Sports website"; replies go to the visitor's `email` |
+| Checks | Name, a valid email, a topic, and a message are required; errors appear under each field |
+| Privacy line | "Any contact info you submit is used only to reply to you. It's never sold and never shared. Messages are delivered by our form service, Web3Forms." |
+
+**Why not FormSubmit:** FormSubmit was tried first, but its activation for the live domain kept timing out, and its replies took over a minute. Web3Forms needs no per-site activation: the key is emailed when you create it on web3forms.com.
+
+**Topic → email values.** The dropdown shows the full name, but the email's **Topic** row shows the option's short *value*, and the subject starts with a tag:
+
+| Dropdown shows | Topic row in the email (value) | Subject |
+|---|---|---|
+| Hockey Practice Planner | `Hockey` | `[CLS Hockey] New message from centerlinesports.app` |
+| Soccer Practice Planner | `Soccer` | `[CLS Soccer] New message from centerlinesports.app` |
+| Coming soon: notify me or suggest a sport | `Coming soon` | `[CLS Coming Soon] …`, or `[CLS Coming Soon] Notify me: <Sport>` from a card |
+| Website or something else | `General` | `[CLS General] New message from centerlinesports.app` |
+
+The values and tags are set in `contact/index.html` on each `<option>` (`value` and `data-tag`).
+
+**Gmail filters (recommended setup).** Filter on the **subject tag**, not the Topic value. The tag is always at the start of the subject, while a plain word like "Hockey" could also appear in the body of an unrelated message.
+
+| Gmail filter: Subject | Apply label |
+|---|---|
+| `"CLS Hockey"` | Hockey |
+| `"CLS Soccer"` | Soccer |
+| `"CLS Coming Soon"` | Coming Soon |
+| `"CLS General"` | General |
+
+To create each one: Gmail search bar → filter icon → put the text (with quotes) in **Subject** → **Create filter** → **Apply the label** (and optionally **Also apply filter to matching conversations**) → **Create filter**.
+
+**Notify me:** each coming-soon card links to `/contact/?topic=Coming%20soon&sport=<Sport>`. The Contact page reads those values, picks the "Coming soon" topic, and fills in the message. This works without any script on the homepage. The page also accepts `?topic=Hockey` (or Soccer, General) to preselect a topic. The Mahjong topic was removed; an old `?topic=Mahjong` link just leaves the dropdown unselected.
+
+**Contact list from Gmail:** [`tools/gmail-contact-list/`](tools/gmail-contact-list/) holds a Google Apps Script that searches Gmail for the `[CLS …]` form messages and builds a private Google Sheet of everyone who wrote (with a "Notify me" list per sport). The list itself lives only in Google Sheets. Never commit names or email addresses to this public repo.
+
+---
+
+## 5. Repository layout
+
+```
+/
+├── index.html            Homepage (centerlinesports.app)
+├── 404.html              "Offside: That page isn't here" page
+├── about/index.html      About page (story, at-a-glance facts, tilted business card, values)
+├── faq/index.html        FAQ page (tap-to-open questions)
+├── contact/index.html    Contact page with the Web3Forms form
+├── blog/                 Blog (centerlinesports.app/blog/), see section 7
+│   ├── index.html        Blog home: "From the bench" with a card per post
+│   ├── blog.css          Shared styles for the blog, About, FAQ, and Contact pages (linked as blog.css?v=N; change N on every page whenever the file changes so browsers fetch the new copy. All pages currently link ?v=4)
+│   ├── feed.xml          RSS feed
+│   └── <slug>/index.html One folder per post (welcome, practice-planners, soccer-practice-planner, golf-stats)
+├── CNAME                 Custom domain for GitHub Pages
+├── README.md             This file
+├── assets/
+│   ├── center-line-sports-logo.png   Logo used on the homepage and 404
+│   ├── favicon.svg, favicon-32.png   Browser tab icon
+│   ├── apple-touch-icon.png          iPhone/iPad Home Screen icon (180×180)
+│   ├── share.png                     Link-preview image (1200×630): "Free practice planners for coaches · Hockey · Soccer"
+│   └── hockey-/soccer-/golf-preview.jpg   "See the apps" screenshots
+├── brand/                Business card source and print files (see brand/README.md); the About page uses its front PNG
+├── hockey/               Hockey Practice Planner (live)
+├── soccer/               Soccer Practice Planner (live)
+├── shared/               Code more than one app uses: planner/ (the practice planner core every sport shares), gist-sync.js (sync between devices) and help-chat.js (💬 Ask a question); see shared/README.md
+├── golf/                 Golf Stats tracker (live; plain index.html + golf.js, no app build)
+├── zamboni-race/         Zamboni Race party game (live; built web version in app/, see its README)
+├── tools/gmail-contact-list/  Google Apps Script: build a private contact list from the form emails in Gmail
+└── .github/workflows/    hockey-, soccer-, golf-, zamboni-race-tests.yml; pages-retry.yml
+```
+
+Everything in the repo is public and reachable at `centerlinesports.app/<path>`, including the folders that aren't linked from the homepage.
+
+---
+
+## 6. Homepage design (`index.html`)
+
+One self-contained HTML file with inline CSS and a small inline script. No frameworks, no build step.
+
+| Section | Notes |
+|---|---|
+| Header | Wordmark plus a menu: Sports · Games · Apps · Blog · About · FAQ · Contact (Sports, Games, and Apps scroll on the page; the rest open their own pages) |
+| Hero | Logo, "Find your game" eyebrow, "Play at Center Line.", and the intro line, which ends with a red **FREE** "(full version, no ads)" |
+| Free strip | A light-red band under the hero: "Every Center Line Sports app is **FREE**. No ads, no account." (`.free-strip`; the red bold word is `.free`) |
+| Sports | Hockey and Soccer cards (with "Practice Planner" tags), then 6 coming-soon cards, each with a one-line description of what its planner is planned to do |
+| Games | One full-width card, **Zamboni Race** ("03 / Party game", ice-blue "Play now" tag) → `/zamboni-race/` |
+| See the apps | Hockey and Soccer screenshots (two columns); each opens its app. |
+| Help strip | Two cards: **Read the FAQ** → `/faq/` and **Send us a message** → `/contact/` |
+| Footer | © year (filled in automatically), Blog, About, FAQ, and Contact links |
+
+- **Brand colors:** navy `#0b1f3a`, red `#c8102e`, ice blue `#4fa8d8`, ink `#172536`, muted `#627184`, paper `#f4f7fa`.
+- **Sport icons** are inline SVG in the page, with no image files, so they stay sharp at any size.
+- **Responsive:** one breakpoint at 760px. Below it, cards stack, coming-soon cards show two per row, and the contact panel stacks.
+- **`<head>`:** description, favicon and Home Screen icon, `theme-color`, Open Graph and Twitter tags (link previews use `assets/share.png`).
+- **Script (end of page):** sets the footer year, labels the coming-soon cards (sport, "coming soon", its description, and "Ask to be notified") for screen readers, and redirects old `/#faq` and `/#contact` links to the new pages.
+
+---
+
+## 7. Blog, About, FAQ, and Contact pages
+
+These pages share one look (`blog/blog.css`): the same header menu, a navy hero with the red center-line stripe, and the same footer (Home · Blog · RSS · About · FAQ · Contact).
+
+| Page | Path | Contents |
+|---|---|---|
+| About | [`/about/`](https://centerlinesports.app/about/) | The story (retired software engineer, 10 years coaching hockey), at-a-glance facts, the business card (front PNG from `brand/business-card/`, tilted -3.5° with a shadow), values, contact panel |
+| FAQ | [`/faq/`](https://centerlinesports.app/faq/) | Six tap-to-open questions, then "Didn't find your answer?" linking to Contact |
+| Contact | [`/contact/`](https://centerlinesports.app/contact/) | Helpful links (FAQ, blog) and the contact form (section 4) |
+
+### Blog (`/blog/`)
+
+Plain HTML pages, like the rest of the site, with no blog engine and no build step.
+
+| Page | Path |
+|---|---|
+| Blog home ("From the bench") | [`/blog/`](https://centerlinesports.app/blog/) |
+| Welcome to Center Line Sports | [`/blog/welcome/`](https://centerlinesports.app/blog/welcome/) |
+| The Hockey Practice Planner is live | [`/blog/practice-planners/`](https://centerlinesports.app/blog/practice-planners/) |
+| Inside the Soccer Practice Planner | [`/blog/soccer-practice-planner/`](https://centerlinesports.app/blog/soccer-practice-planner/) |
+| Golf Stats: know where your strokes go | [`/blog/golf-stats/`](https://centerlinesports.app/blog/golf-stats/) |
+| RSS feed | [`/blog/feed.xml`](https://centerlinesports.app/blog/feed.xml) |
+
+### Design
+
+- **Blog home:** a navy hero with the red center-line stripe, then a grid of post cards (image, date, title, summary, "Read post →"). Cards fill two or three columns depending on screen width.
+- **Post page:** "← All posts", the date, title, and summary in the hero, then the article (about 760px wide) with screenshots and captions, a navy call-to-action box with buttons to the app, and links to the other posts.
+- **Shared header and footer:** the same menu as the homepage, Sports · Games · Apps · Blog · About · FAQ · Contact (the first three point back to `/#sports`, `/#games`, and `/#see-apps`), with the current page highlighted. The footer has Home, Blog, RSS, About, FAQ, and Contact links.
+- **Styles:** everything lives in `blog/blog.css`, with the same brand colors as the homepage.
+- **Each page's `<head>`:** title, description, canonical URL, site icons, a link to the RSS feed, and link-preview tags using the post's image.
+
+### Blog name (under consideration)
+
+The blog's headline is currently **"From the bench"**. These alternatives are being considered:
+
+| Option | Why it fits |
+|---|---|
+| Center Ice | Plays on the Center Line name and hockey's center line; reads as the heart of the site |
+| The Huddle | Works for every sport; feels like news shared with the team |
+| Notes from the Line | Direct nod to Center Line, and less tied to one sport than "the bench" |
+| Chalk Talk | The coaching term for drawing plays on a board, which is what the planners do |
+| Game Notes | Simple and neutral; fits every sport equally |
+| Between Plays | Casual; suggests tips and updates in the moments between games |
+
+Top picks so far: **Notes from the Line** (ties to the brand) and **Chalk Talk** (suits the practice planners).
+
+To change it, update the `<h1>` in `blog/index.html`. Optionally also update the blog home's `<title>` and the feed `<title>` in `blog/feed.xml`.
+
+### Adding a post
+
+1. Pick a short slug, such as `drill-of-the-week-1`, and create `blog/<slug>/index.html`. Copy an existing post as a starting point.
+2. In the new file, update the `<title>`, description, canonical URL, and `og:` tags; the date in the hero (`<time datetime="YYYY-MM-DD">`); the title and summary; the article text; and the call-to-action buttons.
+3. Put any images in `/assets/` (or in the post's folder) and reference them with full paths like `/assets/my-image.jpg`.
+4. Add a card for the post at the **top** of the grid in `blog/index.html` (newest first).
+5. Add an `<item>` at the top of `blog/feed.xml` with the title, link, guid, `pubDate`, and summary.
+6. Optional: add the new post to the "More posts" links at the bottom of the other posts.
+7. Commit and push. The post is live in about 1–2 minutes.
+
+Writing tips: lead with what the reader gets, use short sections with headings, include a screenshot, and end with a link to the app.
+
+---
+
+## 8. App architecture (summary)
+
+Each app is a static web app. Details are in each folder's own README and docs.
+
+| | Hockey / Soccer planners | Golf Stats | Zamboni Race |
+|---|---|---|---|
+| Code | One shared planner core (`shared/planner/`, ES modules) plus a small sport pack in each app's `src/`, joined into one `hockey.html` / `soccer.html` by `build.mjs` (Node, no dependencies) | One plain `index.html` (markup and CSS), `golf.js` (logic) and `courselist.js` (shared course list); no app build. `build.mjs` only makes `how-to.html` and copies the shared `gistsync.js` and `helpchat.js` | Shared game logic in `src/`, pages in `public/` (three.js, PeerJS). `npm run build:web app` builds the published copy into `app/`; `server.js` is an optional Node/WebSocket version for a Mac |
+| Data | IndexedDB in the visitor's browser; settings in localStorage. Nothing is sent to our servers; optional sync goes to the user's own GitHub (below). | localStorage key `clsGolf.v1` (courses and rounds), settings in `clsGolf.settings`. Nothing is sent to our servers; optional sync goes to the user's own GitHub. The shared course list is the static file `golf/courses.json`, edited in the app and published to this repo with a GitHub token. The optional online course search asks OpenGolfAPI, and only on a tap: it sends the typed name or a location rounded to about a mile. | The race lives in the big screen's page; each device keeps its own settings in localStorage (`zr-*` keys) |
+| Moving data | Optional sync between devices through an encrypted secret Gist in the user's own GitHub account (`shared/gist-sync.js`); Export/Import JSON files; drill links pack the drill into the URL after `#drill=` (never sent to a server) | Optional sync between devices (same `shared/gist-sync.js` engine as the planners); Export/Import one JSON backup; import merges by id | Phones join by QR code or 4-letter room code, then connect straight to the big screen over WebRTC |
+| Offline | `sw.js` service worker keeps a copy; shows an **Update ready** popup (Update now / Not now) when a new `hockey.html` / `soccer.html` is posted | `sw.js` keeps a copy for use on the course with no signal; same **Update ready** popup, only when `golf.js` `VERSION` changes | Needs a connection (phones talk to the big screen live) |
+| Home Screen | `manifest.webmanifest` (`start_url` = the app page, `display: standalone`) | `manifest.webmanifest` | `app/manifest.webmanifest` |
+| Tests | Playwright smoke tests in `tests/`, run by GitHub Actions | Playwright smoke tests in `golf/tests/` (also check the golf math) | `node --test` unit tests in `test/`; the workflow also fails if `app/` doesn't match the source |
+| Version | `APP_VERSION` in each `src/sport.js` (a date, like 2026.12.18), shown in the bottom bar and Settings → Data; tap it for What's new (`CHANGES` in `shared/planner/menu.js`) | `VERSION` in `golf.js`, shown in the ⋯ menu | `src/version.js`, shown in the game with a What's new popup |
+| AI | Optional ✨ Describe a drill (`shared/planner/ai.js`), bring your own key (below) | (none) | (none) |
+| Docs | `README.md`, `HOW-TO-USE.md` (→ `how-to.html`, which 💬 Ask a question searches) | `README.md`, `HOW-TO-USE.md` (→ `how-to.html`, which 💬 Ask a question searches) | `README.md`, `HOW-TO-USE.md`, and the in-game `help.html` |
+
+### AI drill builder: bring your own key (design decision, 2026-12-18)
+
+**What it does.** In Hockey and Soccer, ✨ Describe a drill turns a typed or spoken description ("2 on 0 from opposite corners, pass down the ice, shoot on the goalie") into a drawn, animated drill: players, lines, passes, shots, steps, captions and notes. It opens as a draft the coach can Keep, Change, Try again or Discard. The code is one shared core module, `shared/planner/ai.js`, so every sport gets it; each sport pack adds only `AI_PACK` in `sport.js` (surface size and landmarks).
+
+**Why "bring your own key" (chosen over running our own AI server):**
+- **No cost and no server for Center Line Sports.** The site stays static GitHub Pages. Each coach pays the AI company directly, about 1 to 5 cents a drill, from a prepaid balance they control.
+- **AI is an optional extra.** The app works fully without a key; devices without one only see how to set it up.
+- **Easy setup in the app.** Settings → ✨ AI has **🔑 Get a key** (deep link to the company's API key page), step-by-step instructions including buying $5 of credit, and **📋 Paste key**, which reads the clipboard, detects the company from the key's prefix, and checks it with a tiny request (✓ Ready, or a plain error such as "no credit yet").
+- **More than one AI company:** Claude (Anthropic), ChatGPT (OpenAI) and Gemini (Google), so coaches can use an account they already have. Gemini has a free tier, so a coach can try it for nothing.
+- **Voice:** 🎤 Speak uses the browser's Web Speech API where present (Safari on Mac, iPhone and iPad; Chrome); the iOS keyboard's dictation mic always works too.
+- **Later, a no-key option:** some browsers (Chrome first) are shipping a small built-in AI model. It is free and offline but not in Safari on iPhone/iPad yet, so it can only be a bonus provider later.
+
+**How it works.**
+- The browser calls the AI company's public API with `fetch()` straight from the page: Anthropic Messages API (with the `anthropic-dangerous-direct-browser-access` header that allows browser calls), OpenAI Chat Completions (JSON mode), Gemini `generateContent` (JSON response type). No SDK, so the planners stay one file with no build dependencies.
+- The prompt is built from the sport pack: surface size and landmarks (`AI_PACK`), line kinds (`KIND`), object types (`OBJ_NAMES`), roles and views. The model returns compact JSON (objects with ids, lines with `by`/`to`, steps, captions).
+- The app never trusts the numbers blindly: `aiBuildDrill()` drops unknown types, clamps coordinates to the surface, links each movement line to its player, snaps each line's start to where that player is at that step, snaps pass ends to the receiver, times a pass to arrive with a moving receiver, and adds a puck/ball if the drill needs one. The result goes through the normal `normDrill()`, so it saves, syncs, prints and animates like any hand-drawn drill.
+- "Change…" sends the current drill (as the same JSON) plus the coach's change request, so edits build on the draft.
+
+**More AI tools (2026-12-19), same key, same module.** Kurt picked four follow-ups:
+- **Change any drill by talking.** Sends the open drill's JSON plus the instruction. The answer is applied *in place* (same drill id, library link, stations), with `pushUndo()` so Undo works and a saved copy so **↶ Put back** restores it exactly. Objects the AI keeps (same id) keep fields the AI never sees, such as roster names, so changes don't wipe a roster; roster names are still never sent.
+- **Easier / Harder / Age group.** One-tap canned change instructions (`aiQuick`), with one age guide (U8 to adults) shared with practice planning.
+- **Plan a practice.** One planning call returns names, minutes, coaching points and a short "draw" description per drill; then each drill is drawn by the normal drill call, three at a time, so the coach sees progress and one failed drawing doesn't lose the plan (that drill keeps its setup in its notes). Chosen over one giant call: faster, more reliable JSON, and it reuses `aiBuildDrill()` unchanged. The result is a new plan held as a draft (Keep plan / Discard plan).
+- **Photo or screenshot → drill + written description.** The image is shrunk on the device to 1568 px JPEG (the size the models read best; also converts iPhone HEIC) and sent as an image in the same request (Anthropic image block, OpenAI `image_url` data URL, Gemini `inlineData`). The prompt asks for the drawing plus notes that say what the drill does, then coaching points. Each pack adds `AI_PACK.sketch`, how coaches draw that sport. Photos are not stored.
+
+**Trade-offs we accepted.**
+- **The key lives in the browser** (localStorage `<sport>Planner.ai.v1`). It is never exported, synced, shared in drill links or sent anywhere except the chosen AI company. Anyone with access to that device's app could use it, so the guide tells coaches to set a spend limit. There is no way to hide a key in a static web app without a server.
+- **Each device needs the key pasted once** (iOS Home Screen apps keep separate storage from Safari).
+- **Model names drift.** Defaults are set in `AI_PROVIDERS` in `ai.js` (Claude Opus 5.5, GPT-6.1 Terra, Gemini 3.6 Flash as of 2026-12-18); coaches can pick another listed model or type any model id, so a renamed model never strands them. Update the defaults when a company retires one.
+- **Quality varies by model.** Drafts are a head start; the coach can Change, Try again, or edit by hand.
+- **Needs internet** (everything else in the planners works offline).
+- **Privacy:** the description and drill go to the AI company the coach picked under that company's terms; roster names are never sent. Gemini's free tier may be used by Google to improve its products, which the in-app guide says.
+
+---
+
+## 9. Making changes
+
+1. Work in the clone at `~/Developer/centerlinesports/platform`. Start from `main`: `git switch main && git pull`, then `git switch -c hockey/short-description`.
+2. Preview with `python3 -m http.server 8000` and open `http://localhost:8000`.
+3. Commit, push the branch, and merge it with a pull request. Never push to `main` directly. Merging publishes in about 1–2 minutes.
+4. For the planners, edit the sport's `src/` or the shared core in `shared/planner/`, run `node hockey/build.mjs` and `node soccer/build.mjs`, and commit both the source and the built HTML. A core change reaches every planner.
+   For Golf Stats, edit `golf/index.html`, `golf/golf.js` and `golf/courselist.js` directly; after changing `golf/HOW-TO-USE.md` or anything in `shared/`, run `node golf/build.mjs`.
+5. For Zamboni Race, edit `src/` and `public/`, run `npm run build:web app` in `zamboni-race/`, and commit `app/` too. Bump the version and add a What's new entry as its README describes.
+
+**Adding a coming-soon sport as a live app:** add its folder (for example `/football/`) with a sport pack copied from `hockey/` or `soccer/` (see `shared/README.md`), then in `index.html` replace its `soon-card` with a full `sport` card linking to it, and add a screenshot under "See the apps".
+
+**Releases:** tag each app separately, for example `hockey-v1.2.0`. Zamboni Race also carries its version in `zamboni-race/src/version.js` and `package.json`.
+
+---
+
+## 10. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| "This Connection Is Not Private" on some devices, while the Mac works | A stray GoDaddy A record or Forwarding sends some lookups to GoDaddy; no valid certificate | Keep only the four GitHub A records, turn off Forwarding, then fix HTTPS below |
+| Settings → Pages: "certificate has not yet been issued" | GitHub's DNS check failed | Fix DNS, wait 10–15 min, clear the custom domain and Save, re-enter `centerlinesports.app` and Save, wait for the green check, then tick **Enforce HTTPS** |
+| Email to `hello@` doesn't arrive | MX/SPF records wrong, an old MX record remains, or Gmail's self-send quirk | ImprovMX → **Check again**; test from a different account; check Spam |
+| Contact form says "Couldn't send just now" | Web3Forms is down, the monthly limit was reached, or the access key changed | Try again later; check the Web3Forms dashboard and the Gmail inbox it delivers to (and Spam) |
+| A change isn't showing | Publish still running or stalled, or the browser cache | Check the repo's Actions tab (the retry workflow re-runs a stalled publish); hard-refresh |
+| A Home Screen icon opens partway down the page | The icon saved an address with `#section`, or iOS resumed the last scroll position | Delete the icon, open the page at the top in Safari, then Add to Home Screen again |
+| New icon or link preview not showing | Browsers and messaging apps cache them | Usually clears within a day |
+
+---
+
+## 11. Planned / optional
+
+- **GoatCounter** (privacy-friendly visit counts, free for non-commercial sites): sign up, pick a site code, and add its one-line script to `index.html`.
+- **Pages for the coming-soon sports**, as they're built, each with a launch post on the blog.
+- **A "Latest from the blog" strip** on the homepage showing the newest 2–3 posts.
+
+---
+
+## Costs
+
+| Item | Cost |
+|---|---|
+| `centerlinesports.app` domain | GoDaddy annual renewal |
+| GitHub Pages hosting and HTTPS | Free |
+| ImprovMX forwarding | Free plan |
+| Web3Forms contact form | Free plan (250 submissions per month) |
+| PeerJS matchmaking (Zamboni Race) | Free public service |
